@@ -4,6 +4,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from google import genai
+import ollama
 
 from indexer import search, source_preview
 
@@ -12,6 +13,23 @@ load_dotenv(ROOT / ".env")   # .env'deki GEMINI_API_KEY'i okur
 
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 MODEL = "gemini-3.5-flash-lite"
+
+PROVIDER = "ollama"          # "gemini" veya "ollama"
+OLLAMA_MODEL = "qwen3:1.7b"
+
+def generate(prompt: str) -> str:
+    """Seçili modele promptu gönderip cevabı döndürür."""
+    if PROVIDER == "ollama":
+        cevap = ollama.chat(
+            model=OLLAMA_MODEL,
+            messages=[{"role": "user", "content": prompt}],
+            think=False,
+        )
+        metin = cevap.message.content
+        if "</think>" in metin:
+            metin = metin.split("</think>")[-1]  # düşünme kısmını at, sadece cevabı al
+        return metin.strip()
+    return client.models.generate_content(model=MODEL, contents=prompt).text
 
 PROMPT_TEMPLATE = """Sen bir ders asistanısın. Soruyu SADECE aşağıdaki ders notu parçalarını kullanarak cevapla.
 Cevap parçalarda yoksa "Bu bilgi notlarda yok." de, kesinlikle uydurma.
@@ -37,10 +55,9 @@ def ask(question: str,course = "Genel", k: int = 1) -> tuple[str, list[dict]]:
     )
 
 
-    response = client.models.generate_content(        # G: cevabı üret
-        model=MODEL, contents=prompt
-    )
-    return response.text, chunks
+    answer = generate(prompt)
+
+    return answer, chunks
 
 
 OVERVIEW_PROMPT = """Aşağıda bir dersin not dosyalarından kısa alıntılar var.
@@ -68,7 +85,7 @@ def course_overview(course: str, sources: list[str]) -> str:
         preview = " ".join(source_preview(course, src))[:1200]  # dosya başına kısa alıntı
         parts.append(f"[{src}]\n{preview}")
     prompt = OVERVIEW_PROMPT.format(notes="\n\n".join(parts))
-    text = client.models.generate_content(model=MODEL, contents=prompt).text
+    text = generate(prompt)
 
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps({"sources": sources, "text": text}, ensure_ascii=False),
